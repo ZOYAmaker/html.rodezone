@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <title>Draaiwiel – Rode zone Quiz</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --wheel-size: 520px;
+      --bg: #f6f7fb;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .wrap { width: min(92vw, 760px); margin: 0 auto; text-align: center; }
+    h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+    p.sub { margin: 0 0 1rem; color: var(--muted); font-size: 0.95rem; }
+
+    .stage { position: relative; display: inline-block; margin: 12px auto 16px; }
+    canvas {
+      width: var(--wheel-size); height: var(--wheel-size); display: block;
+      background: white; border-radius: 50%;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.06);
+    }
+
+    .pointer {
+      position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+      width: 0; height: 0;
+      border-left: 16px solid transparent; border-right: 16px solid transparent;
+      border-bottom: 24px solid var(--accent);
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.15));
+    }
+
+    .controls {
+      margin: 10px 0 16px; display: flex; align-items: center; justify-content: center;
+      gap: 12px; flex-wrap: wrap;
+    }
+
+    button {
+      appearance: none; border: none; background: var(--accent); color: #fff;
+      padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 1rem; cursor: pointer;
+      transition: transform 0.08s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+      box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28);
+    }
+    button:hover { transform: translateY(-1px); }
+    button:active { transform: translateY(0); box-shadow: 0 3px 8px rgba(37,99,235,0.25); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .result {
+      margin: 0 auto; text-align: left; background: #fff; border: 1px solid #e5e7eb;
+      border-radius: 10px; padding: 14px 16px; box-shadow: 0 8px 18px rgba(0,0,0,0.06);
+      max-width: min(92vw, 760px);
+    }
+    .result strong { display: block; margin-bottom: 6px; color: #111827; }
+
+    .q-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-weight: 700; color: #111827; }
+    .q-text { line-height: 1.25; }
+    .mcq { margin: 6px 0 8px; padding-left: 1.2em; }
+    .mcq li { margin: 4px 0; line-height: 1.35; }
+    .mcq strong { font-weight: 700; margin-right: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Draaiwiel: Rode zone Quiz</h1>
+    <p class="sub">Klik op “Spin”. De schijf toont alleen de vraag; de box hieronder toont A/B/C.</p>
+
+    <div class="stage">
+      <div class="pointer" aria-hidden="true"></div>
+      <canvas id="wheel" width="600" height="600" aria-label="Draaiwiel"></canvas>
+    </div>
+
+    <div class="controls">
+      <button id="spinBtn">Spin</button>
+    </div>
+
+    <div id="result" class="result" role="status" aria-live="polite">
+      <strong>Geselecteerde vraag</strong>
+      <div id="resultText">Nog geen selectie. Druk op “Spin”.</div>
+    </div>
+  </div>
+
+  <script>
+    // Items: question appears on the wheel; A/B/C options appear in the box below.
+    const items = [
+      {
+        question: "Waarom horen snoep, koek en frisdrank in de rode zone van de voedingsdriehoek?",
+        options: [
+          "Omdat ze veel suiker, vet of zout bevatten en weinig nuttige stoffen",
+          "Omdat ze helemaal verboden zijn",
+          "Omdat ze uit een andere voedingsgroep komen"
+        ]
+      },
+      {
+        question: "Wat gebeurt er in je lichaam als je te veel suiker eet?",
+        options: [
+          "Je krijgt snel energie, maar daarna een dip of vermoeidheid",
+          "Je krijgt extra spierkracht",
+          "Je blijft langer verzadigd"
+        ]
+      },
+      {
+        question: "Hoe kun je slim omgaan met producten uit de rode zone?",
+        options: [
+          "Ze elke dag eten, maar in kleine porties",
+          "Ze volledig vermijden",
+          "Ze af en toe eten en er bewust van genieten"
+        ]
+      },
+      {
+        question: "Wat is een goed gezonder alternatief voor iets uit de rode zone?",
+        options: [
+          "Frisdrank → water met munt of citroen",
+          "Chips → gezouten popcorn",
+          "Snoep → suikervrije energiedrank"
+        ]
+      }
+    ];
+
+    const colors = ["#fde68a", "#a7f3d0", "#93c5fd", "#fca5a5"];
+    const canvas = document.getElementById("wheel");
+    const ctx = canvas.getContext("2d");
+
+    const n = items.length;
+    const TWO_PI = Math.PI * 2;
+    const sliceAngle = TWO_PI / n;
+
+    function getGeom() {
+      const cssSize = parseInt(getComputedStyle(canvas).width, 10);
+      const radius = cssSize * 0.48;
+      const cx = cssSize / 2;
+      const cy = cssSize / 2;
+      return { radius, cx, cy };
+    }
+
+    let currentRotation = -Math.PI / 2; // pointer at top
+    let spinning = false;
+
+    function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+    function setupHiDPI() {
+      const cssSize = parseInt(getComputedStyle(canvas).width, 10);
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = cssSize * dpr;
+      canvas.height = cssSize * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawWheel(currentRotation);
+    }
+    window.addEventListener("resize", setupHiDPI);
+
+    // Text helpers
+    function wrapLinesForWidth(ctx, text, maxWidth) {
+      const words = text.split(/\s+/);
+      const lines = [];
+      let line = "";
+      for (let w of words) {
+        const test = line ? line + " " + w : w;
+        if (ctx.measureText(test).width <= maxWidth) {
+          line = test;
+        } else {
+          if (line) lines.push(line);
+          line = w;
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function fitText(ctx, text, maxWidth, maxLines, minSize, maxSize) {
+      let size = maxSize;
+      let lines = [];
+      while (size >= minSize) {
+        ctx.font = `600 ${size}px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+        lines = wrapLinesForWidth(ctx, text, maxWidth);
+        if (lines.length <= maxLines) break;
+        size -= 1;
+      }
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        const lastIndex = maxLines - 1;
+        let last = lines[lastIndex];
+        while (ctx.measureText(last + "…").width > maxWidth && last.length > 3) {
+          last = last.slice(0, -1);
+        }
+        lines[lastIndex] = last + "…";
+      }
+      return { size, lines };
+    }
+
+    function drawWheel(rotation) {
+      const { radius, cx, cy } = getGeom();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < n; i++) {
+        const start = i * sliceAngle + rotation;
+        const end = start + sliceAngle;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, start, end, false);
+        ctx.closePath();
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fill();
+
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        const mid = start + sliceAngle / 2;
+        const textRadius = radius * 0.62;
+        const tx = cx + Math.cos(mid) * textRadius;
+        const ty = cy + Math.sin(mid) * textRadius;
+
+        const chord = 2 * textRadius * Math.sin(sliceAngle / 2);
+        const maxWidth = Math.max(chord * 0.86, 120);
+        const maxLines = 4;
+
+        const qText = items[i].question;
+        const { size, lines } = fitText(ctx, qText, maxWidth, maxLines, 10, 18);
+        ctx.fillStyle = "#111827";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `600 ${size}px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+
+        const lineHeight = Math.round(size * 1.25);
+        const totalHeight = lineHeight * (lines.length - 1);
+        for (let li = 0; li < lines.length; li++) {
+          const ly = ty - totalHeight / 2 + li * lineHeight;
+          ctx.fillText(lines[li], tx, ly, maxWidth);
+        }
+      }
+
+      // Center cap
+      ctx.beginPath();
+      const { radius: r2, cx: cx2, cy: cy2 } = getGeom();
+      ctx.arc(cx2, cy2, r2 * 0.08, 0, TWO_PI);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(0,0,0,0.08)";
+      ctx.stroke();
+    }
+
+    function normalizeAngle(a) {
+      a = a % TWO_PI;
+      return a < 0 ? a + TWO_PI : a;
+    }
+
+    function selectedIndexAtRotation(rotation) {
+      // Which slice is under the fixed pointer at the top (-PI/2)
+      const theta = normalizeAngle(-Math.PI / 2 - rotation);
+      return Math.floor(theta / sliceAngle) % n;
+    }
+
+    const spinBtn = document.getElementById("spinBtn");
+    const resultText = document.getElementById("resultText");
+    const keycaps = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];
+
+    function renderResult(idx) {
+      const item = items[idx];
+      const num = keycaps[idx] || `${idx + 1}.`;
+      const letters = ["A", "B", "C"];
+      const optionsHtml = item.options.map((opt, i) =>
+        `<li><strong>${letters[i]}.</strong> ${opt}</li>`
+      ).join("");
+      resultText.innerHTML = `
+        <div class="q-head">
+          <span>${num}</span>
+          <span class="q-text">${item.question}</span>
+        </div>
+        <ol class="mcq">
+          ${optionsHtml}
+        </ol>
+      `;
+    }
+
+    function spin() {
+      if (spinning) return;
+      spinning = true;
+      spinBtn.disabled = true;
+      resultText.textContent = "Aan het draaien…";
+
+      const start = performance.now();
+      const duration = 4200 + Math.random() * 1600; // 4.2–5.8s
+      const startRot = currentRotation;
+      const turns = 3 + Math.random() * 4; // 3–7 rondes
+      const randomOffset = Math.random() * TWO_PI;
+      const endRot = startRot + turns * TWO_PI + randomOffset;
+
+      function tick(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = easeOutCubic(t);
+        currentRotation = startRot + (endRot - startRot) * eased;
+        drawWheel(currentRotation);
+
+        if (t < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          currentRotation = endRot;
+          drawWheel(currentRotation);
+          const idx = selectedIndexAtRotation(currentRotation);
+          renderResult(idx);
+          spinning = false;
+          spinBtn.disabled = false;
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    spinBtn.addEventListener("click", spin);
+    setupHiDPI();
+  </script>
+</body>
+</html>
